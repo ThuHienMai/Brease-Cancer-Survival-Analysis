@@ -1,0 +1,168 @@
+---
+title: "Survival Analysis: Clinical Outcomes"
+author: "Hailey Mai"
+date: "2025-12-19"
+output: github_document
+---
+
+## Setup
+
+```{r setup}
+rm(list = ls(all.names = TRUE))
+gc()
+options(
+  max.print = .Machine$integer.max,
+  scipen = 999,
+  stringsAsFactors = FALSE,
+  dplyr.summarise.inform = FALSE
+)
+set.seed(42)
+```
+
+## Libraries
+
+```{r libraries}
+library(tidyverse)
+library(survival)
+library(ggsurvfit)
+library(survminer)
+```
+
+## Load Data
+
+```{r load-data}
+df <- read.csv("../data/raw/breast_cancer_metabric.csv")
+head(df)
+colnames(df)
+```
+
+## Data Cleaning
+
+```{r clean-data}
+df <- df %>%
+  filter(
+    Relapse.Free.Status != "" & !is.na(Relapse.Free.Status),
+    !is.na(Relapse.Free.Status..Months.),
+    Chemotherapy != "" & !is.na(Chemotherapy),
+    Hormone.Therapy != "" & !is.na(Hormone.Therapy)
+  )
+
+df <- df %>%
+  mutate(
+    relapse_event = case_when(
+      Relapse.Free.Status == "Recurred"     ~ 1,
+      Relapse.Free.Status == "Not Recurred" ~ 0
+    )
+  )
+
+head(df)
+table(df$Relapse.Free.Status)
+```
+
+## Time-to-Event
+
+```{r time-to-event}
+df$Relapse.Free.Status..Months. %>% head()
+df <- df %>% mutate(years_to_relapse = Relapse.Free.Status..Months. / 12)
+head(df)
+```
+
+## Kaplan-Meier Estimation
+
+```{r km-fit}
+surv_obj <- Surv(time = df$years_to_relapse, event = df$relapse_event)
+head(surv_obj)
+s1 <- survfit(surv_obj ~ 1, data = df)
+summary(s1)
+```
+
+```{r km-curve}
+km_curve <- ggsurvfit(s1, linewidth = 1) +
+  labs(x = "Years", y = "Relapse-Free Probability") +
+  add_confidence_interval() +
+  add_risktable() +
+  scale_ggsurvfit()
+
+km_curve
+```
+
+```{r km-prob}
+summary(s1, times = c(1, 5, 10, 15))$surv
+
+km_curve +
+  geom_vline(xintercept = 10, linetype = "dashed", colour = "blue", size = 1) +
+  geom_hline(
+    yintercept = summary(s1, times = 10)$surv,
+    linetype = "dashed",
+    colour = "blue",
+    size = 1
+  )
+```
+
+```{r km-median}
+s1
+```
+
+## Log-Rank Tests
+
+```{r logrank}
+table(df$Chemotherapy)
+
+s2 <- survfit(surv_obj ~ Chemotherapy, data = df)
+ggsurvplot(
+  s2,
+  data = df,
+  size = 1,
+  palette = c("#D3F527", "#27D3F5"),
+  censor.shape = "|",
+  censor.size = 4,
+  conf.int = TRUE,
+  pval = TRUE,
+  risk.table = TRUE,
+  risk.table.col = "strata",
+  legend.labs = list("No" = "No chemo", "Yes" = "Chemo"),
+  risk.table.height = 0.25,
+  ggtheme = theme_classic()
+)
+
+logrank_chemo <- survdiff(Surv(years_to_relapse, relapse_event) ~ Chemotherapy, data = df)
+logrank_chemo
+
+logrank_hor <- survdiff(Surv(years_to_relapse, relapse_event) ~ Hormone.Therapy, data = df)
+logrank_hor
+```
+
+## Cox Proportional Hazards
+
+```{r cox-model}
+cox_res <- coxph(
+  Surv(years_to_relapse, relapse_event) ~
+    Age.at.Diagnosis +
+    Chemotherapy +
+    Hormone.Therapy +
+    Radio.Therapy +
+    Tumor.Size +
+    Tumor.Stage,
+  data = df
+)
+
+cox_res
+summary(cox_res)
+```
+
+```{r cox-assumptions}
+test <- survival::cox.zph(cox_res)
+test
+
+survminer::ggcoxzph(test, point.size = 0.1)
+```
+
+```{r cox-visualize}
+ggforest(cox_res, data = df)
+```
+
+## Session Info
+
+```{r session-info}
+sessionInfo()
+```

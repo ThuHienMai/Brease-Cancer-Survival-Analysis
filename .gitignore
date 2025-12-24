@@ -1,0 +1,21 @@
+.DS_Store
+
+# R / RStudio
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+*.Rproj
+.Renviron
+.Rapp.history
+.Rprofile
+*.Rout
+*.RDataTmp
+
+# Generated outputs
+data/processed/
+results/figures/
+results/tables/
+*_cache/
+*.html
+*.knit.md
